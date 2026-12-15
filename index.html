@@ -39,6 +39,8 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:6px
   <div class="acts">
     <label class="btn" style="display:inline-flex;align-items:center">Open mod (.zip)<input id="importZip" type="file" accept=".zip" hidden></label>
     <button class="btn" id="newMod">New mod</button>
+    <a class="btn" id="browseLink" href="https://mod.io/g/apebox" style="display:inline-flex;align-items:center;text-decoration:none">Browse mods</a>
+    <button class="btn" id="publish">Publish to mod.io</button>
     <button class="btn go" id="download">Download mod .zip</button>
   </div>
 </header>
@@ -207,6 +209,16 @@ textarea{min-height:90px;font:14px/1.4 ui-monospace,Consolas,monospace}
   </details>
   <p class="hint" id="fallback" hidden>Downloads aren't available in this view. Open this page from claude.ai on a computer to save the .zip, or copy mod.json and main.lua above into a folder in your Mods folder.</p>
 </section>
+<style>
+#dlg{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:20px;width:min(520px,94vw);max-height:90vh;overflow:auto}
+#dlg::backdrop{background:#000a}
+#dlg h2{font-size:22px;margin-bottom:8px}
+#dlg .terms{max-height:160px;overflow:auto;background:#0e1316;border:1px solid var(--line);border-radius:6px;padding:10px;font-size:14px;color:var(--dim);white-space:pre-wrap}
+#dlg .bar{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+#dlg img{width:100%;border-radius:8px;border:1px solid var(--line);margin-top:6px}
+#dlg a{color:var(--teal)}
+</style>
+<dialog id="dlg"><div id="dlgBody"></div></dialog>
 <div id="toast" role="status"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -452,7 +464,7 @@ function init3d() {
   if (!window.THREE) { $('loading').textContent = 'The 3D preview could not load. Everything else still works.'; return; }
   $('loading').remove();
   const cv = $('view');
-  ren = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+  ren = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
   ren.setPixelRatio(Math.min(devicePixelRatio, 2));
   scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0x0b0e10, 8, 22);
@@ -627,6 +639,130 @@ $('importZip').addEventListener('change', async e => {
     sel = 0; renderMod(); all(); toast('Opened ' + S.mod.name);
   } catch (err) { toast('Couldn\'t open that zip: ' + err.message); }
 });
+
+// ---------------------------------------------------------------- mod.io publishing
+// Fill these in from mod.io > your game > Admin > API (the API key is the public read key, safe in a web page).
+const MODIO = { gameId: 0, apiKey: '' };
+const MB = () => 'https://g-' + MODIO.gameId + '.modapi.io/v1';
+const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
+const token = () => { const t = ls.get('modio-token'), x = +ls.get('modio-exp'); return t && x * 1000 > Date.now() ? t : null; };
+async function api(method, path, body, auth) {
+  const url = MB() + path + (auth ? '' : (path.includes('?') ? '&' : '?') + 'api_key=' + MODIO.apiKey);
+  const headers = { Accept: 'application/json' };
+  if (auth) headers.Authorization = 'Bearer ' + token();
+  let data = body;
+  if (body && !(body instanceof FormData)) { data = new URLSearchParams(body); }
+  const r = await fetch(url, { method, headers, body: data });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error?.message || ('HTTP ' + r.status));
+  return j;
+}
+const dlg = $('dlg'), body = $('dlgBody');
+const show = html => { body.innerHTML = html; if (!dlg.open) dlg.showModal(); };
+const close = () => dlg.close();
+body.addEventListener('click', e => { if (e.target.closest('[data-close]')) close(); });
+
+$('publish').onclick = async () => {
+  if (!MODIO.gameId || !MODIO.apiKey) { show(`<h2>mod.io isn't set up yet</h2><p class="hint">The game's mod.io Game ID and API key haven't been added to this page.</p><div class="bar"><button class="btn" data-close>OK</button></div>`); return; }
+  const e = problems(); if (e.length) { toast(e[0]); return; }
+  if (!token()) return signIn();
+  publishForm();
+};
+
+async function signIn() {
+  show(`<h2>Sign in to mod.io</h2><p class="hint">Loading terms…</p>`);
+  let terms = 'By continuing you agree to the mod.io Terms of Use and Privacy Policy.';
+  try { terms = (await api('GET', '/authenticate/terms')).plaintext || terms; } catch (e) {}
+  show(`<h2>Sign in to mod.io</h2>
+    <div class="terms"></div>
+    <p class="hint"><a href="https://mod.io/terms">Terms of Use</a> · <a href="https://mod.io/privacy">Privacy Policy</a></p>
+    <label class="chk"><input type="checkbox" id="agree"> I agree to the mod.io terms</label>
+    <label class="f" for="email">Email (we'll send you a code, no password)</label><input id="email" type="text" inputmode="email" autocomplete="email">
+    <p class="err" id="sErr"></p>
+    <div class="bar"><button class="btn" data-close>Cancel</button><button class="btn go" id="sendCode">Send code</button></div>`);
+  body.querySelector('.terms').textContent = terms;
+  $('email').value = ls.get('modio-email') || '';
+  $('sendCode').onclick = async () => {
+    if (!$('agree').checked) { $('sErr').textContent = 'Tick the box to agree to the terms first.'; return; }
+    const email = $('email').value.trim(); if (!email.includes('@')) { $('sErr').textContent = 'Enter your email.'; return; }
+    $('sendCode').disabled = true;
+    try { await api('POST', '/oauth/emailrequest', { email, api_key: MODIO.apiKey }); ls.set('modio-email', email); codeStep(email); }
+    catch (err) { $('sErr').textContent = err.message; $('sendCode').disabled = false; }
+  };
+}
+function codeStep(email) {
+  show(`<h2>Check your email</h2><p class="hint">mod.io sent a 5-character code to <b></b>.</p>
+    <label class="f" for="code">Code</label><input id="code" type="text" autocomplete="one-time-code" style="text-transform:uppercase;letter-spacing:.2em">
+    <p class="err" id="cErr"></p>
+    <div class="bar"><button class="btn" data-close>Cancel</button><button class="btn go" id="doCode">Sign in</button></div>`);
+  body.querySelector('b').textContent = email;
+  $('doCode').onclick = async () => {
+    $('doCode').disabled = true;
+    try {
+      const t = await api('POST', '/oauth/emailexchange', { security_code: $('code').value.trim().toUpperCase(), api_key: MODIO.apiKey });
+      ls.set('modio-token', t.access_token); ls.set('modio-exp', String(t.date_expires || (Date.now() / 1000 + 31536000)));
+      toast('Signed in to mod.io'); publishForm();
+    } catch (err) { $('cErr').textContent = err.message; $('doCode').disabled = false; }
+  };
+}
+
+function logoBlob() {   // 1280x720 picture of the current preview
+  return new Promise(res => {
+    const c = document.createElement('canvas'); c.width = 1280; c.height = 720;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0f1316'; g.fillRect(0, 0, 1280, 720);
+    const v = $('view');
+    if (v && v.width) { const k = Math.max(1280 / v.width, 720 / v.height); const w = v.width * k, h = v.height * k; g.drawImage(v, (1280 - w) / 2, (720 - h) / 2, w, h); }
+    g.fillStyle = '#f2b705'; g.fillRect(0, 690, 1280, 30);
+    g.fillStyle = '#e6eef0'; g.font = '700 54px "Chakra Petch", sans-serif'; g.fillText(S.mod.name, 40, 80);
+    c.toBlob(res, 'image/png');
+  });
+}
+
+async function publishForm() {
+  const known = ls.get('modio-id-' + S.mod.id);
+  const logo = await logoBlob();
+  const logoUrl = URL.createObjectURL(logo);
+  show(`<h2>${known ? 'Update' : 'Publish'} “<span id="pn"></span>” on mod.io</h2>
+    <p class="hint">Signed in as <span id="pe"></span> · <a href="#" id="signout">sign out</a></p>
+    ${known ? '<p class="hint">This uploads a new version of your existing mod.</p>' : `
+    <label class="f" for="sum">Summary (shown in the game's mod browser, 10–250 characters)</label><textarea id="sum" style="min-height:70px;font:15px Barlow"></textarea>
+    <label class="f">Logo (made from your 3D preview, pick the prop you want to show first)</label><img alt="Mod logo preview">`}
+    <label class="f" for="chg">What's new (changelog)</label><input id="chg" type="text" value="${known ? '' : 'First release'}">
+    <p class="err" id="pErr"></p>
+    <div class="bar"><button class="btn" data-close>Cancel</button><button class="btn go" id="doPub">${known ? 'Upload new version' : 'Publish'}</button></div>`);
+  $('pn').textContent = S.mod.name; $('pe').textContent = ls.get('modio-email') || 'you';
+  if (!known) { $('sum').value = (S.mod.description || ('A mod for APEBOX with ' + S.props.length + ' props.')).slice(0, 250); body.querySelector('img').src = logoUrl; }
+  $('signout').onclick = ev => { ev.preventDefault(); ls.set('modio-token', null); close(); toast('Signed out of mod.io'); };
+  $('doPub').onclick = async () => {
+    const btn = $('doPub'); btn.disabled = true;
+    try {
+      let id = known;
+      if (!id) {
+        const sum = $('sum').value.trim();
+        if (sum.length < 10) throw new Error('Write a summary of at least 10 characters.');
+        btn.textContent = 'Creating mod…';
+        const f = new FormData();
+        f.append('logo', logo, 'logo.png'); f.append('name', S.mod.name); f.append('summary', sum);
+        f.append('description', S.mod.description || sum);
+        const mod = await api('POST', '/games/' + MODIO.gameId + '/mods', f, true);
+        id = String(mod.id); ls.set('modio-id-' + S.mod.id, id); ls.set('modio-url-' + S.mod.id, mod.profile_url || '');
+      }
+      btn.textContent = 'Uploading files…';
+      const zip = await buildZip();
+      const ff = new FormData();
+      ff.append('filedata', zip, S.mod.id + '.zip'); ff.append('version', S.mod.version || '1.0'); ff.append('changelog', $('chg').value || 'Update'); ff.append('active', 'true');
+      await api('POST', '/games/' + MODIO.gameId + '/mods/' + id + '/files', ff, true);
+      const url = ls.get('modio-url-' + S.mod.id) || ('https://mod.io/g/apebox/m/' + id);
+      show(`<h2>Published!</h2><p>Your mod is on mod.io. Players can subscribe in game: <b>MODS → BROWSE MOD.IO</b>.</p><p><a id="mlink" href="#">Open your mod page</a></p><div class="bar"><button class="btn go" data-close>Done</button></div>`);
+      $('mlink').href = url.startsWith('https://') ? url : 'https://mod.io';
+    } catch (err) {
+      if (/401|authori|token/i.test(err.message)) { ls.set('modio-token', null); }
+      if (/not found/i.test(err.message) && known) ls.set('modio-id-' + S.mod.id, null);
+      $('pErr').textContent = err.message; btn.disabled = false; btn.textContent = known ? 'Upload new version' : 'Publish';
+    }
+  };
+}
 
 renderMod(); all(); init3d();
 }
