@@ -642,7 +642,7 @@ $('importZip').addEventListener('change', async e => {
 
 // ---------------------------------------------------------------- mod.io publishing
 // Fill these in from mod.io > your game > Admin > API (the API key is the public read key, safe in a web page).
-const MODIO = { gameId: 0, apiKey: '' };
+const MODIO = { gameId: 15034, apiKey: 'eec9c146d7f7f2a6923cebf4008cb1a4' };
 const MB = () => 'https://g-' + MODIO.gameId + '.modapi.io/v1';
 const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
 const token = () => { const t = ls.get('modio-token'), x = +ls.get('modio-exp'); return t && x * 1000 > Date.now() ? t : null; };
