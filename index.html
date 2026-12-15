@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APEBOX Mod Maker</title>
+<meta name="claude:search" content="A mod maker for the APEBOX VR sandbox game. You add props, set their shape, size, colour and physics, pick a no-code behaviour such as rocket, balloon or jump pad, and watch a live 3D preview. It exports a ready-to-drop .zip mod with mod.json and Lua. Dark industrial game-tool look with hazard-yellow accents.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f1316;--panel:#182025;--panel2:#202a30;--line:#2c3840;--ink:#e6eef0;--dim:#93a3a9;--acc:#f2b705;--teal:#5fd4d0;--red:#ff6a55}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Chakra Petch",sans-serif;margin:0;line-height:1.05}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 20px;background:#0a0d0f;border-bottom:3px solid var(--acc);position:relative}
+header::after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:6px;background:repeating-linear-gradient(-45deg,var(--acc) 0 10px,#111 10px 20px)}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{font:700 26px "Chakra Petch";letter-spacing:.02em;display:flex;align-items:center;gap:6px}
+.logo b{border:2px solid var(--ink);padding:0 6px}
+.brand span{color:var(--dim);font-size:15px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.btn{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);font-weight:600}
+.btn:hover{border-color:var(--teal)}
+.btn.go{background:var(--acc);color:#111;border-color:var(--acc)}
+.btn.small{min-height:36px;padding:0 10px;font-size:14px}
+</style>
+<header>
+  <div class="brand"><div class="logo">APE<b>BOX</b></div><span>Mod Maker</span></div>
+  <div class="acts">
+    <label class="btn" style="display:inline-flex;align-items:center">Open mod (.zip)<input id="importZip" type="file" accept=".zip" hidden></label>
+    <button class="btn" id="newMod">New mod</button>
+    <button class="btn go" id="download">Download mod .zip</button>
+  </div>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:300px minmax(0,1fr) 360px;gap:16px;padding:24px 16px 16px;max-width:1500px;margin:0 auto}
+@media(max-width:1150px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#viewCol{grid-column:1/-1;order:-1}}
+@media(max-width:700px){main{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.card+.card{margin-top:16px}
+.card h2{font-size:20px;margin-bottom:12px}
+label.f{display:block;font-size:14px;color:var(--dim);margin:10px 0 4px}
+input[type=text],input[type=number],select,textarea{width:100%;min-height:44px;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:#0e1316;font-size:16px}
+textarea{min-height:90px;font:14px/1.4 ui-monospace,Consolas,monospace}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--ink)}
+.chk input{width:22px;height:22px;accent-color:var(--acc)}
+.list{display:flex;flex-direction:column;gap:6px;max-height:420px;overflow:auto}
+.pi{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);text-align:left;min-height:48px;width:100%}
+.pi.on{border-color:var(--acc);box-shadow:inset 4px 0 0 var(--acc)}
+.sw{width:22px;height:22px;border-radius:5px;flex:none;border:1px solid #0006}
+.pi small{display:block;color:var(--dim);font-size:13px}
+.hint{color:var(--dim);font-size:14px;margin:6px 0 0}
+.err{color:var(--red);font-size:14px}
+</style>
+<main>
+  <section>
+    <div class="card">
+      <h2>Mod</h2>
+      <label class="f" for="mName">Name</label><input id="mName" type="text">
+      <label class="f" for="mId">ID (folder name, lowercase)</label><input id="mId" type="text">
+      <div class="row2">
+        <div><label class="f" for="mAuthor">Author</label><input id="mAuthor" type="text"></div>
+        <div><label class="f" for="mVer">Version</label><input id="mVer" type="text"></div>
+      </div>
+      <label class="f" for="mDesc">Description</label><textarea id="mDesc" style="min-height:60px;font:15px Barlow"></textarea>
+      <p class="err" id="modErr"></p>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h2 style="margin:0">Props</h2>
+        <div style="display:flex;gap:6px"><button class="btn small" id="dupProp" title="Duplicate">Copy</button><button class="btn small go" id="addProp">+ Add</button></div></div>
+      <div class="list" id="propList"></div>
+    </div>
+  </section>
+
+  <style>
+  #viewCol .stage{position:relative;height:min(62vh,560px);min-height:340px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:radial-gradient(ellipse at 50% 30%,#2a3238,#0b0e10)}
+  #view{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .tag{position:absolute;left:14px;top:12px;font:700 22px "Chakra Petch";text-shadow:0 2px 8px #000}
+  .tag small{display:block;font:500 14px Barlow;color:var(--dim)}
+  .ruler{position:absolute;right:14px;bottom:12px;font-size:13px;color:var(--dim);background:#0009;padding:4px 8px;border-radius:6px}
+  #loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
+  .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
+  @media(max-width:700px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:14px;color:var(--dim)}
+  .step b{display:block;font:700 26px "Chakra Petch";color:var(--acc)}
+  .step strong{color:var(--ink)}
+  </style>
+  <section id="viewCol">
+    <div class="stage">
+      <canvas id="view"></canvas>
+      <div id="loading">Loading 3D preview…</div>
+      <div class="tag" id="tag"></div>
+      <div class="ruler">grid = 1 m · drag to orbit · scroll to zoom</div>
+    </div>
+    <div class="steps">
+      <div class="step"><b>1</b><strong>Add props</strong> and set their look, physics and behaviour.</div>
+      <div class="step"><b>2</b><strong>Download</strong> the mod as one .zip file.</div>
+      <div class="step"><b>3</b><strong>Drop the .zip</strong> into the game's Mods folder (below).</div>
+      <div class="step"><b>4</b>In game, press <strong>Reload mods</strong>. It unpacks itself.</div>
+    </div>
+  </section>
+
+  <section>
+    <style>
+    .tabs{display:flex;gap:4px;margin:-4px 0 12px;flex-wrap:wrap}
+    .tabs button{flex:1;min-height:40px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);font-weight:600;font-size:15px}
+    .tabs button.on{background:var(--acc);color:#111;border-color:var(--acc)}
+    .pane{display:none}.pane.on{display:block}
+    .beh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .beh button{min-height:56px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);text-align:left;padding:6px 10px;font-size:14px;line-height:1.2}
+    .beh button b{display:block;font-size:15px}
+    .beh button.on{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+    input[type=color]{width:100%;height:44px;border:1px solid var(--line);border-radius:6px;background:#0e1316;padding:4px}
+    input[type=range]{width:100%;accent-color:var(--acc)}
+    .del{color:var(--red);border-color:#5a2a25}
+    </style>
+    <div class="card" id="editor">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 style="margin:0" id="edTitle">Prop</h2><button class="btn small del" id="delProp">Delete</button></div>
+      <div class="tabs"><button data-t="look" class="on">Look</button><button data-t="phys">Physics</button><button data-t="beh">Behaviour</button></div>
+
+      <div class="pane on" id="p-look">
+        <label class="f" for="pName">Name (shown in the spawn menu)</label><input id="pName" type="text">
+        <div class="row2">
+          <div><label class="f" for="pId">ID</label><input id="pId" type="text"></div>
+          <div><label class="f" for="pCat">Menu tab</label><input id="pCat" type="text" list="cats"></div>
+        </div>
+        <datalist id="cats"><option>Building</option><option>Toys</option><option>Shapes</option><option>Fun</option><option>Weapons</option><option>Vehicles</option></datalist>
+        <label class="f" for="pShape">Shape</label>
+        <select id="pShape"><option value="box">Box</option><option value="sphere">Sphere</option><option value="capsule">Capsule</option><option value="cylinder">Cylinder</option><option value="wedge">Wedge / ramp</option><option value="mesh">My own model (.obj)</option></select>
+        <div id="meshRow" style="display:none">
+          <label class="f">Model (.obj from Blender, Triangulate on)</label>
+          <input id="pObj" type="file" accept=".obj"><p class="hint" id="objName"></p>
+        </div>
+        <label class="f">Size in metres (width · height · depth)</label>
+        <div class="row"><input id="sx" type="number" step="0.05" min="0.05" aria-label="Width"><input id="sy" type="number" step="0.05" min="0.05" aria-label="Height"><input id="sz" type="number" step="0.05" min="0.05" aria-label="Depth"></div>
+        <div class="row2">
+          <div><label class="f" for="pColor">Colour</label><input id="pColor" type="color"></div>
+          <div><label class="f">Texture (optional)</label><input id="pTex" type="file" accept=".png,.jpg,.jpeg"></div>
+        </div>
+        <p class="hint" id="texName"></p>
+        <label class="chk"><input id="pGlow" type="checkbox"> Glows (ignores lighting)</label>
+      </div>
+
+      <div class="pane" id="p-phys">
+        <label class="f" for="pMass">Mass: <span id="vMass"></span> kg</label><input id="pMass" type="range" min="0.1" max="200" step="0.1">
+        <label class="f" for="pBounce">Bounciness: <span id="vBounce"></span></label><input id="pBounce" type="range" min="0" max="1" step="0.05">
+        <label class="f" for="pFric">Friction: <span id="vFric"></span></label><input id="pFric" type="range" min="0" max="1" step="0.05">
+        <label class="f" for="pSlip">Slippery to climb: <span id="vSlip"></span></label><input id="pSlip" type="range" min="0" max="1" step="0.05">
+        <label class="chk"><input id="pFrozen" type="checkbox"> Frozen in place when spawned</label>
+        <label class="f" for="pSound">Sound when used</label>
+        <select id="pSound"><option value="">None</option><option>pop</option><option>beep</option><option>boom</option><option>zap</option><option>thud</option></select>
+      </div>
+
+      <div class="pane" id="p-beh">
+        <p class="hint" style="margin:0 0 10px">Pick what it does. No code needed: the Lua is written for you.</p>
+        <div class="beh" id="behList"></div>
+        <div id="behParams"></div>
+        <div id="customBox" style="display:none">
+          <label class="f" for="pCustom">Your Lua (callbacks get the prop as <code>p</code>)</label>
+          <textarea id="pCustom" style="min-height:200px"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Where's the Mods folder?</h2>
+      <p class="hint" style="color:var(--ink)"><b>PC</b>, or use MODS → Open mods folder in the game:</p>
+      <div style="display:flex;gap:6px"><input type="text" readonly id="pcPath" value="%USERPROFILE%\AppData\LocalLow\HUSHco\APEBOX\Mods"><button class="btn small" data-copy="pcPath">Copy</button></div>
+      <p class="hint" style="color:var(--ink)"><b>Quest</b> (copy with Meta Quest Developer Hub or SideQuest):</p>
+      <div style="display:flex;gap:6px"><input type="text" readonly id="qPath" value="Android/data/com.hushco.apebox/files/Mods"><button class="btn small" data-copy="qPath">Copy</button></div>
+    </div>
+  </section>
+</main>
+
+<style>
+.lua{max-width:1500px;margin:0 auto 40px;padding:0 16px}
+.lua details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+.lua summary{cursor:pointer;font:700 18px "Chakra Petch";min-height:32px}
+.lua pre{background:#0a0d0f;border-radius:8px;padding:12px;font-size:13px;max-height:420px}
+.lua textarea{min-height:120px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--acc);color:#111;padding:10px 18px;border-radius:8px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
+#toast.on{opacity:1}
+#fallback{display:none}
+</style>
+<section class="lua">
+  <details>
+    <summary>Advanced: extra Lua for the whole mod, and the files this makes</summary>
+    <label class="f" for="extraLua">Extra Lua (runs once when the mod loads, e.g. <code>ape.on("update", function(dt) end)</code>)</label>
+    <textarea id="extraLua"></textarea>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><h3>mod.json</h3><button class="btn small" id="copyJson">Copy</button></div>
+    <pre id="outJson"></pre>
+    <div style="display:flex;justify-content:space-between;align-items:center"><h3>main.lua</h3><button class="btn small" id="copyLua">Copy</button></div>
+    <pre id="outLua"></pre>
+  </details>
+  <p class="hint" id="fallback" hidden>Downloads aren't available in this view. Open this page from claude.ai on a computer to save the .zip, or copy mod.json and main.lua above into a folder in your Mods folder.</p>
+</section>
+<div id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2600); };
+
+// ---------------------------------------------------------------- behaviours (no-code templates -> Lua)
+const BEH = [
+  { id: 'none', name: 'Nothing', desc: 'Just a physics prop' },
+  { id: 'rocket', name: 'Rocket', desc: 'Use to launch, then boom', params: { power: ['Thrust', 30, 5, 80], burn: ['Burn time (s)', 1.4, 0.2, 6], boom: ['Explosion size', 3, 0, 12] } },
+  { id: 'balloon', name: 'Balloon', desc: 'Floats up, use to pop', params: { lift: ['Lift', 12, 1, 40] } },
+  { id: 'jumppad', name: 'Jump pad', desc: 'Launches players + props', params: { strength: ['Launch strength', 11, 3, 30] }, frozen: true },
+  { id: 'bomb', name: 'Bomb', desc: 'Explodes on use or big hits', params: { radius: ['Blast radius', 5, 1, 15], force: ['Blast force', 18, 2, 60], fuse: ['Fuse (s)', 1, 0, 10], impact: ['Explode on hit faster than', 9, 0, 30] } },
+  { id: 'spinner', name: 'Spinner', desc: 'Spins forever, use to toggle', params: { speed: ['Spin speed', 6, 0.5, 30] } },
+  { id: 'hover', name: 'Hover', desc: 'Floats above the ground', params: { height: ['Hover height (m)', 0.6, 0.1, 3] } },
+  { id: 'magnet', name: 'Magnet', desc: 'Use to pull props in', params: { radius: ['Range (m)', 4, 1, 12], strength: ['Pull', 8, 1, 30] } },
+  { id: 'rainbow', name: 'Colour swap', desc: 'Random colour on use' },
+  { id: 'custom', name: 'My own Lua', desc: 'Write the callbacks yourself' },
+];
+
+function luaFor(p) {
+  const b = 'B_' + p.id, q = p.params || {};
+  const n = k => Number(q[k] ?? BEH.find(x => x.id === p.beh).params[k][1]);
+  switch (p.beh) {
+    case 'rocket': return `ape.behaviour("${b}", {
+  onUse = function(p)
+    if p.data.lit then return end
+    p.data.lit = true; p.data.t = 0
+    ape.sound("zap", p:pos())
+  end,
+  onUpdate = function(p, dt)
+    if not p.data.lit then return end
+    p.data.t = p.data.t + dt
+    local ux, uy, uz = p:up()
+    p:push(ux * ${n('power')} * dt, uy * ${n('power')} * dt, uz * ${n('power')} * dt)
+    if p.data.t > ${n('burn')} then
+      local x, y, z = p:pos()
+      p:remove()
+      if ${n('boom')} > 0 and x then ape.explode(x, y, z, ${n('boom')}, ${n('boom') * 2}) end
+    end
+  end
+})`;
+    case 'balloon': return `ape.behaviour("${b}", {
+  onUpdate = function(p, dt) if not p:isHeld() then p:push(0, ${n('lift')} * dt, 0) end end,
+  onUse = function(p) local x, y, z = p:pos(); ape.sound("pop", x, y, z); p:remove() end
+})`;
+    case 'jumppad': return `ape.behaviour("${b}", {
+  onUpdate = function(p, dt)
+    local x, y, z = p:pos()
+    for _, other in ipairs(ape.near(x, y + 0.4, z, 0.8)) do
+      if other ~= p then other:push(0, ${n('strength')} * dt * 20, 0) end
+    end
+    local px, py, pz = ape.playerPos()
+    p.data.cool = (p.data.cool or 0) - dt
+    if p.data.cool <= 0 and math.abs(px - x) < 0.7 and math.abs(pz - z) < 0.7 and py - y < 0.5 and py - y > -0.3 then
+      ape.launchPlayer(0, ${n('strength')}, 0)
+      ape.sound("zap", x, y, z)
+      p.data.cool = 0.5
+    end
+  end
+})`;
+    case 'bomb': return `local function boom_${p.id}(p)
+  if p.data.done then return end
+  local x, y, z = p:pos()
+  if not x then return end
+  p.data.done = true
+  p:remove()
+  ape.explode(x, y, z, ${n('radius')}, ${n('force')})
+end
+ape.behaviour("${b}", {
+  onUse = function(p)
+    if p.data.armed then return end
+    p.data.armed = true
+    ape.sound("beep", p:pos())
+    ${n('fuse') > 0 ? `ape.after(${n('fuse')}, function() boom_${p.id}(p) end)` : `boom_${p.id}(p)`}
+  end,
+  onHit = function(p, speed) ${n('impact') > 0 ? `if speed > ${n('impact')} then boom_${p.id}(p) end` : ''} end
+})`;
+    case 'spinner': return `ape.behaviour("${b}", {
+  onSpawn = function(p) p.data.on = true end,
+  onUse = function(p) p.data.on = not p.data.on end,
+  onUpdate = function(p, dt) if p.data.on then p:spin(0, ${n('speed')}, 0) end end
+})`;
+    case 'hover': return `ape.behaviour("${b}", {
+  onUpdate = function(p, dt)
+    local x, y, z = p:pos()
+    local hit, gy = ape.groundBelow(x, y, z, ${n('height') + 2})
+    if hit and y - gy < ${n('height')} then
+      local vx, vy, vz = p:vel()
+      p:push(0, (${n('height')} - (y - gy)) * 40 * dt - vy * 0.1, 0)
+    end
+  end
+})`;
+    case 'magnet': return `ape.behaviour("${b}", {
+  onUse = function(p) p.data.on = not p.data.on; ape.sound("beep", p:pos()) end,
+  onUpdate = function(p, dt)
+    if not p.data.on then return end
+    local x, y, z = p:pos()
+    for _, o in ipairs(ape.near(x, y, z, ${n('radius')})) do
+      if o ~= p then
+        local ox, oy, oz = o:pos()
+        o:push((x - ox) * ${n('strength')} * dt, (y - oy) * ${n('strength')} * dt, (z - oz) * ${n('strength')} * dt)
+      end
+    end
+  end
+})`;
+    case 'rainbow': return `ape.behaviour("${b}", {
+  onUse = function(p) p:color(math.random(), math.random(), math.random()); ape.sound("pop", p:pos()) end
+})`;
+    case 'custom': return `ape.behaviour("${b}", {
+${(p.custom || '').split('\n').map(l => '  ' + l).join('\n')}
+})`;
+  }
+  return '';
+}
+
+const CUSTOM_START = `onSpawn = function(p) end,
+onUse = function(p)
+  ape.sound("beep", p:pos())
+end,
+onUpdate = function(p, dt) end,
+onHit = function(p, speed) end`;
+
+// ---------------------------------------------------------------- state
+const blankProp = (i = 1) => ({ id: 'prop' + i, name: 'New prop ' + i, category: 'My Stuff', shape: 'box', size: [0.5, 0.5, 0.5], color: '#f2b705', mass: 2, bounciness: 0.1, friction: 0.6, slip: 0, emissive: false, frozenOnSpawn: false, useSound: '', beh: 'none', params: {}, custom: CUSTOM_START, objName: '', texName: '' });
+const sample = () => ({
+  mod: { name: 'My First Mod', id: 'my_first_mod', author: '90scg', version: '1.0', description: 'Made with the APEBOX Mod Maker.' },
+  extra: '',
+  props: [
+    Object.assign(blankProp(1), { id: 'mega_rocket', name: 'Mega Rocket', category: 'My Stuff', shape: 'capsule', size: [0.2, 0.9, 0.2], color: '#ff3b6b', mass: 1, beh: 'rocket', params: { power: 35, burn: 1.6, boom: 4 } }),
+    Object.assign(blankProp(2), { id: 'bouncy_pad', name: 'Bouncy Pad', category: 'My Stuff', shape: 'box', size: [1.2, 0.12, 1.2], color: '#3ddc97', mass: 20, emissive: true, frozenOnSpawn: true, beh: 'jumppad', params: { strength: 13 } }),
+    Object.assign(blankProp(3), { id: 'party_balloon', name: 'Party Balloon', category: 'My Stuff', shape: 'sphere', size: [0.45, 0.55, 0.45], color: '#5fd4d0', mass: 0.1, beh: 'balloon', params: { lift: 12 } }),
+  ],
+});
+let S, sel = 0;
+const files = {};   // prop id -> { obj: text, tex: ArrayBuffer, texExt }
+const KEY = 'apebox-modmaker-v1';
+try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+if (!S || !Array.isArray(S.props) || !S.props.length) S = sample();
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const P = () => S.props[sel];
+
+// ---------------------------------------------------------------- output
+function modJson() {
+  return {
+    id: S.mod.id, name: S.mod.name, author: S.mod.author, version: S.mod.version, description: S.mod.description,
+    script: needsLua() ? 'main.lua' : undefined,
+    props: S.props.map(p => {
+      const o = { id: p.id, name: p.name, category: p.category, shape: p.shape === 'mesh' && !files[p.id]?.obj ? 'box' : p.shape,
+        size: p.size.map(Number), color: p.color, mass: +p.mass, bounciness: +p.bounciness, friction: +p.friction };
+      if (+p.slip > 0) o.slip = +p.slip;
+      if (p.emissive) o.emissive = true;
+      if (p.frozenOnSpawn) o.frozenOnSpawn = true;
+      if (p.useSound) o.useSound = p.useSound;
+      if (p.shape === 'mesh' && files[p.id]?.obj) o.mesh = 'models/' + p.id + '.obj';
+      if (files[p.id]?.tex) o.texture = 'textures/' + p.id + '.' + files[p.id].texExt;
+      if (p.beh && p.beh !== 'none') o.behaviour = 'B_' + p.id;
+      else if (p.rawBehaviour) o.behaviour = p.rawBehaviour;   // behaviour from a hand-written script
+      return o;
+    }),
+  };
+}
+const needsLua = () => S.props.some(p => p.beh && p.beh !== 'none') || S.extra.trim();
+function mainLua() {
+  let out = `-- ${S.mod.name} (made with the APEBOX Mod Maker)\n`;
+  for (const p of S.props) {
+    if (!p.beh || p.beh === 'none') continue;
+    out += `\n-- [apebox-maker] prop=${p.id} template=${p.beh} params=${JSON.stringify(p.params || {})}\n`;
+    if (p.beh === 'custom') out += `-- [custom]\n${p.custom || ''}\n-- [/custom]\n`;
+    out += luaFor(p) + '\n-- [/apebox-maker]\n';
+  }
+  if (S.extra.trim()) out += `\n-- [extra]\n${S.extra}\n-- [/extra]\n`;
+  return out;
+}
+
+function problems() {
+  const e = [];
+  if (!/^[a-z0-9_]+$/.test(S.mod.id || '')) e.push('Mod ID must be lowercase letters, numbers or _.');
+  if (S.mod.id === 'base') e.push('Mod ID can\'t be "base".');
+  const seen = new Set();
+  for (const p of S.props) {
+    if (!/^[a-z0-9_]+$/.test(p.id)) e.push(`"${p.name}": ID must be lowercase letters, numbers or _.`);
+    if (seen.has(p.id)) e.push(`Two props use the ID "${p.id}".`);
+    seen.add(p.id);
+  }
+  return e;
+}
+
+// ---------------------------------------------------------------- render
+function renderList() {
+  $('propList').innerHTML = S.props.map((p, i) => `<button class="pi${i === sel ? ' on' : ''}" data-i="${i}"><span class="sw" style="background:${esc(p.color)}"></span><span>${esc(p.name)}<small>${esc(p.category)} · ${esc(BEH.find(b => b.id === p.beh)?.name || '')}</small></span></button>`).join('');
+}
+function renderMod() {
+  $('mName').value = S.mod.name; $('mId').value = S.mod.id; $('mAuthor').value = S.mod.author; $('mVer').value = S.mod.version; $('mDesc').value = S.mod.description;
+  $('extraLua').value = S.extra;
+}
+function renderEditor() {
+  const p = P();
+  $('edTitle').textContent = p.name;
+  $('pName').value = p.name; $('pId').value = p.id; $('pCat').value = p.category; $('pShape').value = p.shape;
+  [$('sx').value, $('sy').value, $('sz').value] = p.size;
+  $('pColor').value = p.color; $('pGlow').checked = p.emissive;
+  $('pMass').value = p.mass; $('pBounce').value = p.bounciness; $('pFric').value = p.friction; $('pSlip').value = p.slip;
+  $('pFrozen').checked = p.frozenOnSpawn; $('pSound').value = p.useSound || '';
+  $('meshRow').style.display = p.shape === 'mesh' ? '' : 'none';
+  $('objName').textContent = files[p.id]?.obj ? 'Loaded: ' + p.objName : (p.objName ? 'Pick ' + p.objName + ' again (models aren\'t remembered between visits)' : 'No model yet');
+  $('texName').textContent = files[p.id]?.tex ? 'Texture: ' + p.texName : '';
+  $('pCustom').value = p.custom || '';
+  vals(); renderBeh();
+}
+function vals() { const p = P(); $('vMass').textContent = (+p.mass).toFixed(1); $('vBounce').textContent = (+p.bounciness).toFixed(2); $('vFric').textContent = (+p.friction).toFixed(2); $('vSlip').textContent = (+p.slip).toFixed(2); }
+function renderBeh() {
+  const p = P();
+  $('behList').innerHTML = BEH.map(b => `<button class="${b.id === p.beh ? 'on' : ''}" data-b="${b.id}"><b>${b.name}</b>${b.desc}</button>`).join('');
+  const def = BEH.find(b => b.id === p.beh);
+  $('behParams').innerHTML = def?.params ? Object.entries(def.params).map(([k, [label, d, min, max]]) => {
+    const v = p.params?.[k] ?? d;
+    return `<label class="f" for="bp-${k}">${label}: <span id="bv-${k}">${v}</span></label><input type="range" id="bp-${k}" data-k="${k}" min="${min}" max="${max}" step="${(max - min) / 100}" value="${v}">`;
+  }).join('') : '';
+  $('customBox').style.display = p.beh === 'custom' ? '' : 'none';
+}
+function renderOut() {
+  $('outJson').textContent = JSON.stringify(modJson(), null, 2);
+  $('outLua').textContent = needsLua() ? mainLua() : '-- no Lua needed: none of the props has a behaviour';
+  const e = problems();
+  $('modErr').textContent = e.join(' ');
+  const p = P();
+  $('tag').innerHTML = `${esc(p.name)}<small>${esc(S.mod.id)}:${esc(p.id)} · ${p.size.map(n => (+n).toFixed(2)).join(' × ')} m · ${(+p.mass).toFixed(1)} kg</small>`;
+}
+function all() { renderList(); renderEditor(); renderOut(); updateMesh(); save(); }
+function changed() { renderList(); renderOut(); updateMesh(); save(); }
+
+// ---------------------------------------------------------------- 3D preview
+let scene, cam, ren, ctrl, holder, mesh, t0 = performance.now();
+function init3d() {
+  if (!window.THREE) { $('loading').textContent = 'The 3D preview could not load. Everything else still works.'; return; }
+  $('loading').remove();
+  const cv = $('view');
+  ren = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+  ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+  scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x0b0e10, 8, 22);
+  cam = new THREE.PerspectiveCamera(45, 1, 0.05, 100);
+  cam.position.set(2.2, 1.6, 2.6);
+  ctrl = new THREE.OrbitControls(cam, cv);
+  ctrl.target.set(0, 0.4, 0); ctrl.enableDamping = true; ctrl.maxDistance = 14; ctrl.minDistance = 0.6;
+  scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x20262a, 0.9));
+  const d = new THREE.DirectionalLight(0xffffff, 0.9); d.position.set(3, 5, 2); scene.add(d);
+  const grid = new THREE.GridHelper(20, 20, 0xf2b705, 0x34424a); scene.add(grid);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: 0x151b1f, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -0.001; scene.add(floor);
+  // a 1.6 m ape silhouette for scale
+  const ape = new THREE.Group(), am = new THREE.MeshStandardMaterial({ color: 0x3a3330, roughness: 1 });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.35, 20, 14), am); body.scale.set(1, 1.3, 0.9); body.position.y = 0.75; ape.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), am); head.position.y = 1.4; ape.add(head);
+  for (const s of [-1, 1]) { const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 10), am); arm.position.set(s * 0.42, 0.6, 0); arm.rotation.z = s * 0.25; ape.add(arm); }
+  ape.position.set(-1.6, 0, -0.6); scene.add(ape);
+  holder = new THREE.Group(); scene.add(holder);
+  const ro = new ResizeObserver(() => { const r = cv.getBoundingClientRect(); ren.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); });
+  ro.observe(cv);
+  updateMesh();
+  const loop = () => { requestAnimationFrame(loop); animate(); ctrl.update(); ren.render(scene, cam); };
+  loop();
+}
+function wedgeGeo() {
+  const g = new THREE.BufferGeometry();
+  const a = [-.5,-.5,-.5], b = [.5,-.5,-.5], c = [.5,-.5,.5], d = [-.5,-.5,.5], e = [-.5,.5,.5], f = [.5,.5,.5];
+  const tris = [a,c,b, a,d,c, d,e,f, d,f,c, a,b,f, a,f,e, a,e,d, b,c,f];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(tris.flat(), 3));
+  g.computeVertexNormals(); return g;
+}
+const objCache = {};
+function updateMesh() {
+  if (!holder) return;
+  holder.clear();
+  const p = P(), [sx, sy, sz] = p.size.map(n => Math.max(0.02, +n || 0.02));
+  const opts = { color: p.color, roughness: 0.55, metalness: 0.05 };
+  if (files[p.id]?.texUrl) { const t = new THREE.TextureLoader().load(files[p.id].texUrl); t.encoding = THREE.sRGBEncoding; opts.map = t; }
+  const mat = p.emissive ? new THREE.MeshBasicMaterial({ color: p.color, map: opts.map || null }) : new THREE.MeshStandardMaterial(opts);
+  let m;
+  switch (p.shape) {
+    case 'sphere': m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 20), mat); m.scale.set(sx, sy, sz); break;
+    case 'cylinder': m = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 2, 32), mat); m.scale.set(sx, sy, sz); break;
+    case 'wedge': mat.side = THREE.DoubleSide; m = new THREE.Mesh(wedgeGeo(), mat); m.scale.set(sx, sy, sz); break;
+    case 'capsule': {
+      m = new THREE.Group();
+      const r = 0.5, h = 2;   // unit capsule like Unity's: radius .5, height 2
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h - 2 * r, 28), mat); m.add(cyl);
+      for (const s of [-1, 1]) { const sp = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 14), mat); sp.position.y = s * (h / 2 - r); m.add(sp); }
+      m.scale.set(sx, sy / 2, sz); break;
+    }
+    case 'mesh': {
+      const txt = files[p.id]?.obj;
+      if (txt && THREE.OBJLoader) {
+        const o = objCache[p.id] || (objCache[p.id] = new THREE.OBJLoader().parse(txt));
+        m = o.clone(); m.traverse(c => { if (c.isMesh) c.material = mat; });
+        const box = new THREE.Box3().setFromObject(m), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+        const k = Math.min(sx / (size.x || 1), sy / (size.y || 1), sz / (size.z || 1));
+        const g = new THREE.Group(); m.position.sub(ctr); g.add(m); g.scale.setScalar(k); m = g;
+      } else { m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xff00ff, wireframe: true })); m.scale.set(sx, sy, sz); }
+      break;
+    }
+    default: m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat); m.scale.set(sx, sy, sz);
+  }
+  holder.add(m);
+  holder.userData.base = sy / 2;
+  holder.position.set(0, sy / 2, 0); holder.rotation.set(0, 0, 0);
+  ctrl.target.set(0, Math.min(sy / 2, 1.2), 0);
+}
+function animate() {   // little hint of what the behaviour does
+  if (!holder) return;
+  const t = (performance.now() - t0) / 1000, p = P(), b = holder.userData.base || 0;
+  holder.position.y = b; holder.rotation.y = 0;
+  if (p.beh === 'balloon' || p.beh === 'hover') holder.position.y = b + 0.15 + Math.sin(t * 2) * 0.08;
+  if (p.beh === 'spinner') holder.rotation.y = t * Math.min(+(p.params?.speed ?? 6), 12);
+  if (p.beh === 'rocket') holder.position.y = b + Math.max(0, Math.sin(t * 1.3)) * 0.4;
+  if (p.beh === 'jumppad') holder.scale.y = 1 + Math.max(0, Math.sin(t * 4)) * 0.15; else holder.scale.y = 1;
+}
+
+// ---------------------------------------------------------------- events
+$('propList').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; sel = +b.dataset.i; all(); });
+$('addProp').onclick = () => { let i = S.props.length + 1; while (S.props.some(p => p.id === 'prop' + i)) i++; S.props.push(blankProp(i)); sel = S.props.length - 1; all(); };
+$('dupProp').onclick = () => { const c = JSON.parse(JSON.stringify(P())); let i = 2; while (S.props.some(p => p.id === c.id + '_' + i)) i++; c.id += '_' + i; c.name += ' ' + i; S.props.splice(sel + 1, 0, c); sel++; all(); };
+$('delProp').onclick = () => { if (S.props.length === 1) { toast('A mod needs at least one prop'); return; } delete files[P().id]; S.props.splice(sel, 1); sel = Math.max(0, sel - 1); all(); };
+$('newMod').onclick = () => { if ($('newMod').dataset.sure !== '1') { $('newMod').dataset.sure = '1'; $('newMod').textContent = 'Sure? Click again'; setTimeout(() => { $('newMod').dataset.sure = ''; $('newMod').textContent = 'New mod'; }, 3000); return; }
+  S = { mod: { name: 'New Mod', id: 'new_mod', author: S.mod.author, version: '1.0', description: '' }, extra: '', props: [blankProp(1)] }; sel = 0; for (const k in files) delete files[k];
+  $('newMod').textContent = 'New mod'; $('newMod').dataset.sure = ''; renderMod(); all(); };
+
+const bindMod = (id, key, f = v => v) => $(id).addEventListener('input', e => { S.mod[key] = f(e.target.value); if (key === 'name' && !S.mod._idEdited) { S.mod.id = slug(e.target.value); $('mId').value = S.mod.id; } changed(); });
+bindMod('mName', 'name'); bindMod('mAuthor', 'author'); bindMod('mVer', 'version'); bindMod('mDesc', 'description');
+$('mId').addEventListener('input', e => { S.mod._idEdited = true; S.mod.id = e.target.value; changed(); });
+$('mId').addEventListener('change', e => { S.mod.id = slug(e.target.value); e.target.value = S.mod.id; changed(); });
+$('extraLua').addEventListener('input', e => { S.extra = e.target.value; renderOut(); save(); });
+
+const bindP = (id, key, f = v => v) => $(id).addEventListener('input', e => { const p = P(); p[key] = f(e.target.type === 'checkbox' ? e.target.checked : e.target.value); if (key === 'name') { $('edTitle').textContent = p.name; if (!p._idEdited) { const old = p.id; p.id = slug(p.name) || old; $('pId').value = p.id; if (files[old] && old !== p.id) { files[p.id] = files[old]; delete files[old]; } } } vals(); changed(); });
+bindP('pName', 'name'); bindP('pCat', 'category'); bindP('pColor', 'color'); bindP('pGlow', 'emissive');
+bindP('pMass', 'mass', Number); bindP('pBounce', 'bounciness', Number); bindP('pFric', 'friction', Number); bindP('pSlip', 'slip', Number);
+bindP('pFrozen', 'frozenOnSpawn'); bindP('pSound', 'useSound');
+$('pId').addEventListener('input', e => { const p = P(); p._idEdited = true; const old = p.id; p.id = slug(e.target.value) || old; if (files[old] && old !== p.id) { files[p.id] = files[old]; delete files[old]; } changed(); });
+$('pShape').addEventListener('change', e => { P().shape = e.target.value; $('meshRow').style.display = e.target.value === 'mesh' ? '' : 'none'; renderEditor(); changed(); });
+['sx', 'sy', 'sz'].forEach((id, i) => $(id).addEventListener('input', e => { const v = parseFloat(e.target.value); if (v > 0) { P().size[i] = v; changed(); } }));
+$('pCustom').addEventListener('input', e => { P().custom = e.target.value; renderOut(); save(); });
+
+$('pObj').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; const p = P(); files[p.id] = files[p.id] || {}; files[p.id].obj = await f.text(); delete objCache[p.id]; p.objName = f.name; e.target.value = ''; renderEditor(); changed(); toast('Model loaded'); });
+$('pTex').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; const p = P(); files[p.id] = files[p.id] || {};
+  files[p.id].tex = await f.arrayBuffer(); files[p.id].texExt = /\.png$/i.test(f.name) ? 'png' : 'jpg'; files[p.id].texUrl = URL.createObjectURL(f); p.texName = f.name; e.target.value = ''; renderEditor(); changed(); });
+
+document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return;
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach(x => x.classList.toggle('on', x.id === 'p-' + b.dataset.t)); });
+$('behList').addEventListener('click', e => { const b = e.target.closest('[data-b]'); if (!b) return; const p = P(); p.beh = b.dataset.b; delete p.rawBehaviour;
+  const def = BEH.find(x => x.id === p.beh); p.params = {};
+  if (def.params) for (const [k, v] of Object.entries(def.params)) p.params[k] = v[1];
+  if (def.frozen) p.frozenOnSpawn = true;
+  renderEditor(); changed(); });
+$('behParams').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; const v = Math.round(parseFloat(e.target.value) * 100) / 100; P().params[k] = v; $('bv-' + k).textContent = v; changed(); });
+
+document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText($(b.dataset.copy).value); toast('Copied'); } catch (e) { $(b.dataset.copy).select(); toast('Press Ctrl+C to copy'); } }));
+$('copyJson').onclick = async () => { try { await navigator.clipboard.writeText($('outJson').textContent); toast('mod.json copied'); } catch (e) { toast('Copy blocked: select the text instead'); } };
+$('copyLua').onclick = async () => { try { await navigator.clipboard.writeText($('outLua').textContent); toast('main.lua copied'); } catch (e) { toast('Copy blocked: select the text instead'); } };
+
+// ---------------------------------------------------------------- zip in / out
+async function buildZip() {
+  const z = new JSZip();
+  z.file('mod.json', JSON.stringify(modJson(), null, 2));
+  if (needsLua()) z.file('main.lua', mainLua());
+  for (const p of S.props) {
+    const f = files[p.id]; if (!f) continue;
+    if (f.obj && p.shape === 'mesh') z.file('models/' + p.id + '.obj', f.obj);
+    if (f.tex) z.file('textures/' + p.id + '.' + f.texExt, f.tex);
+  }
+  return z.generateAsync({ type: 'blob' });
+}
+// Standalone (GitHub Pages) build: a normal browser download.
+const saveBlob = (blob, name) => { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
+$('download').onclick = async () => {
+  const e = problems(); if (e.length) { toast(e[0]); return; }
+  const missing = S.props.find(p => p.shape === 'mesh' && !files[p.id]?.obj); if (missing) toast(`"${missing.name}" has no model loaded: it will be a box`);
+  if (!window.JSZip) { toast('Zip library did not load: use the copy buttons below'); return; }
+  const blob = await buildZip();
+  saveBlob(blob, S.mod.id + '.zip');
+  toast('Saved ' + S.mod.id + '.zip: drop it in your Mods folder');
+};
+$('importZip').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f || !window.JSZip) return;
+  try {
+    const z = await JSZip.loadAsync(f);
+    const mj = Object.keys(z.files).find(n => /(^|\/)mod\.json$/i.test(n)); if (!mj) throw new Error('no mod.json inside');
+    const root = mj.slice(0, -'mod.json'.length);
+    const m = JSON.parse(await z.file(mj).async('string'));
+    const lua = m.script && z.file(root + m.script) ? await z.file(root + m.script).async('string') : '';
+    const tpl = {}; let extra = '';
+    const re = /-- \[apebox-maker\] prop=(\S+) template=(\S+) params=(.*)\n([\s\S]*?)-- \[\/apebox-maker\]\n?/g; let mm;
+    for (const [, id, t, params, body] of lua.matchAll(re)) { const c = body.match(/-- \[custom\]\n([\s\S]*?)\n-- \[\/custom\]/); tpl[id] = { beh: t, params: JSON.parse(params || '{}'), custom: c ? c[1] : CUSTOM_START }; }
+    const ex = lua.match(/-- \[extra\]\n([\s\S]*?)\n-- \[\/extra\]/); if (ex) extra = ex[1];
+    else if (lua && !Object.keys(tpl).length) extra = lua;   // a hand-written mod: keep its whole script
+    for (const k in files) delete files[k];
+    S = { mod: { name: m.name || m.id, id: m.id || slug(f.name.replace(/\.zip$/i, '')), author: m.author || '', version: m.version || '1.0', description: m.description || '', _idEdited: true }, extra, props: [] };
+    for (const d of m.props || []) {
+      const p = Object.assign(blankProp(1), { id: d.id, name: d.name || d.id, category: d.category || 'Props', shape: d.mesh ? 'mesh' : (d.shape || 'box'),
+        size: Array.isArray(d.size) && d.size.length >= 3 ? d.size.slice(0, 3) : [0.4, 0.4, 0.4], color: d.color || '#cccccc', mass: d.mass ?? 2, bounciness: d.bounciness ?? 0.1,
+        friction: d.friction ?? 0.6, slip: d.slip ?? 0, emissive: !!d.emissive, frozenOnSpawn: !!d.frozenOnSpawn, useSound: d.useSound || '', _idEdited: true });
+      Object.assign(p, tpl[d.id] || {});
+      if (!tpl[d.id] && d.behaviour) { p.beh = 'none'; p.rawBehaviour = d.behaviour; }   // lives in the hand-written script (kept as extra Lua)
+      if (d.mesh && z.file(root + d.mesh)) { files[d.id] = files[d.id] || {}; files[d.id].obj = await z.file(root + d.mesh).async('string'); p.objName = d.mesh.split('/').pop(); }
+      if (d.texture && z.file(root + d.texture)) { const buf = await z.file(root + d.texture).async('arraybuffer'); files[d.id] = files[d.id] || {}; files[d.id].tex = buf; files[d.id].texExt = /png$/i.test(d.texture) ? 'png' : 'jpg';
+        files[d.id].texUrl = URL.createObjectURL(new Blob([buf])); p.texName = d.texture.split('/').pop(); }
+      S.props.push(p);
+    }
+    if (!S.props.length) S.props.push(blankProp(1));
+    sel = 0; renderMod(); all(); toast('Opened ' + S.mod.name);
+  } catch (err) { toast('Couldn\'t open that zip: ' + err.message); }
+});
+
+renderMod(); all(); init3d();
+}
+</script>
+</body>
+</html>
