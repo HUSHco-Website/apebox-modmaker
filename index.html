@@ -85,6 +85,12 @@ textarea{min-height:90px;font:14px/1.4 ui-monospace,Consolas,monospace}
         <div style="display:flex;gap:6px"><button class="btn small" id="dupProp" title="Duplicate">Copy</button><button class="btn small go" id="addProp">+ Add</button></div></div>
       <div class="list" id="propList"></div>
     </div>
+    <div class="card">
+      <h2>Sounds</h2>
+      <p class="hint" style="margin:0 0 8px">.wav, .ogg or .mp3. Use them for weapons, vehicle engines, break sounds and NPC voice lines.</p>
+      <label class="btn small" style="display:inline-flex;align-items:center">+ Add sounds<input id="sndFiles" type="file" accept=".wav,.ogg,.mp3" multiple hidden></label>
+      <div id="sndList" style="margin-top:8px"></div>
+    </div>
   </section>
 
   <style>
@@ -131,7 +137,7 @@ textarea{min-height:90px;font:14px/1.4 ui-monospace,Consolas,monospace}
     </style>
     <div class="card" id="editor">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 style="margin:0" id="edTitle">Prop</h2><button class="btn small del" id="delProp">Delete</button></div>
-      <div class="tabs"><button data-t="look" class="on">Look</button><button data-t="phys">Physics</button><button data-t="beh">Behaviour</button></div>
+      <div class="tabs"><button data-t="look" class="on">Look</button><button data-t="phys">Physics</button><button data-t="beh">Behaviour</button><button data-t="kind">Type</button></div>
 
       <div class="pane on" id="p-look">
         <label class="f" for="pName">Name (shown in the spawn menu)</label><input id="pName" type="text">
@@ -141,10 +147,10 @@ textarea{min-height:90px;font:14px/1.4 ui-monospace,Consolas,monospace}
         </div>
         <datalist id="cats"><option>Building</option><option>Toys</option><option>Shapes</option><option>Fun</option><option>Weapons</option><option>Vehicles</option></datalist>
         <label class="f" for="pShape">Shape</label>
-        <select id="pShape"><option value="box">Box</option><option value="sphere">Sphere</option><option value="capsule">Capsule</option><option value="cylinder">Cylinder</option><option value="wedge">Wedge / ramp</option><option value="mesh">My own model (.obj)</option></select>
+        <select id="pShape"><option value="box">Box</option><option value="sphere">Sphere</option><option value="capsule">Capsule</option><option value="cylinder">Cylinder</option><option value="wedge">Wedge / ramp</option><option value="mesh">My own model (.obj or .glb)</option></select>
         <div id="meshRow" style="display:none">
-          <label class="f">Model (.obj from Blender, Triangulate on)</label>
-          <input id="pObj" type="file" accept=".obj"><p class="hint" id="objName"></p>
+          <label class="f">Model (.obj from Blender with Triangulate on, or .glb with its textures and animations inside)</label>
+          <input id="pObj" type="file" accept=".obj,.glb"><p class="hint" id="objName"></p>
         </div>
         <label class="f">Size in metres (width · height · depth)</label>
         <div class="row"><input id="sx" type="number" step="0.05" min="0.05" aria-label="Width"><input id="sy" type="number" step="0.05" min="0.05" aria-label="Height"><input id="sz" type="number" step="0.05" min="0.05" aria-label="Depth"></div>
@@ -174,6 +180,15 @@ textarea{min-height:90px;font:14px/1.4 ui-monospace,Consolas,monospace}
           <label class="f" for="pCustom">Your Lua (callbacks get the prop as <code>p</code>)</label>
           <textarea id="pCustom" style="min-height:200px"></textarea>
         </div>
+      </div>
+
+      <div class="pane" id="p-kind">
+        <label class="f" for="pKind">What is it?</label>
+        <select id="pKind"><option value="prop">Normal prop</option><option value="vehicle">Vehicle: you can get in and drive it</option><option value="weapon">Weapon: hold it and fire</option><option value="npc">NPC: a person that walks and talks</option></select>
+        <div id="kindFields"></div>
+        <div id="npcLines"></div>
+        <h3 style="margin-top:16px">Breaking</h3>
+        <div id="commonFields"></div>
       </div>
     </div>
 
@@ -225,6 +240,7 @@ textarea{min-height:90px;font:14px/1.4 ui-monospace,Consolas,monospace}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -350,7 +366,7 @@ onUpdate = function(p, dt) end,
 onHit = function(p, speed) end`;
 
 // ---------------------------------------------------------------- state
-const blankProp = (i = 1) => ({ id: 'prop' + i, name: 'New prop ' + i, category: 'My Stuff', shape: 'box', size: [0.5, 0.5, 0.5], color: '#f2b705', mass: 2, bounciness: 0.1, friction: 0.6, slip: 0, emissive: false, frozenOnSpawn: false, useSound: '', beh: 'none', params: {}, custom: CUSTOM_START, objName: '', texName: '' });
+const blankProp = (i = 1) => ({ id: 'prop' + i, name: 'New prop ' + i, category: 'My Stuff', shape: 'box', size: [0.5, 0.5, 0.5], color: '#f2b705', mass: 2, bounciness: 0.1, friction: 0.6, slip: 0, emissive: false, frozenOnSpawn: false, useSound: '', beh: 'none', params: {}, custom: CUSTOM_START, objName: '', texName: '', kind: 'prop', kv: {}, health: 0, breakSound: '', breakExplode: 0, lines: [] });
 const sample = () => ({
   mod: { name: 'My First Mod', id: 'my_first_mod', author: '90scg', version: '1.0', description: 'Made with the APEBOX Mod Maker.' },
   extra: '',
@@ -367,6 +383,75 @@ try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
 if (!S || !Array.isArray(S.props) || !S.props.length) S = sample();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const P = () => S.props[sel];
+window.apeMaker = { state: () => S, json: () => modJson() };   // for testing / the console
+
+// ---------------------------------------------------------------- vehicles / weapons / NPCs (the "Type" tab)
+const BUILTIN_SOUNDS = ['pop', 'beep', 'boom', 'zap', 'thud', 'undo'];
+const KIND = {
+  vehicle: [['type', 'Kind of vehicle', 'select', ['car', 'hover', 'plane'], 'car'], ['speed', 'Top speed (m/s)', 'num', 14], ['power', 'Power', 'num', 1], ['turn', 'Steering', 'num', 1],
+    ['seat', 'Driver seat (x y z, metres from the centre)', 'vec', [0, 0, 0]], ['engineSound', 'Engine sound (loops while driving)', 'sound', ''],
+    ['wheelRadius', 'Wheel radius (car)', 'num', 0.3], ['suspension', 'Suspension travel (car)', 'num', 0.25], ['hoverHeight', 'Hover height (hover)', 'num', 1]],
+  weapon: [['type', 'Kind of weapon', 'select', ['gun', 'launcher', 'melee'], 'gun'], ['damage', 'Damage', 'num', 20], ['fireRate', 'Shots per second', 'num', 4], ['automatic', 'Keeps firing while held', 'bool', false],
+    ['pellets', 'Pellets (more than 1 = shotgun)', 'num', 1], ['spread', 'Spread (degrees)', 'num', 1], ['range', 'Range (m)', 'num', 80], ['ammo', 'Magazine (0 = unlimited)', 'num', 0], ['reloadTime', 'Reload time (s)', 'num', 1.5],
+    ['force', 'Push force', 'num', 6], ['recoil', 'Recoil', 'num', 1], ['projectile', 'Projectile (launcher): prop id', 'text', 'base:rocket'], ['projectileSpeed', 'Projectile speed', 'num', 25],
+    ['fireSound', 'Fire / hit sound', 'sound', ''], ['reloadSound', 'Reload sound', 'sound', ''], ['tracerColor', 'Tracer colour', 'color', '#ffe08a'],
+    ['grip', 'Where the hand holds it (x y z)', 'vec', [0, 0, 0]], ['muzzle', 'Where shots come out (x y z, +z is forward)', 'vec', [0, 0, 0]]],
+  npc: [['type', 'Body', 'select', ['human', 'model'], 'human'], ['displayName', 'Name tag above the head', 'text', ''], ['ai', 'Behaviour', 'select', ['idle', 'wander', 'follow', 'flee', 'guard', 'hostile'], 'wander'],
+    ['height', 'Height (m)', 'num', 1.75], ['walkSpeed', 'Walk speed', 'num', 1.4], ['runSpeed', 'Run speed', 'num', 3.6], ['attackDamage', 'Punch strength (guard / hostile)', 'num', 10],
+    ['voicePitch', 'Voice pitch', 'num', 1], ['chatterMin', 'Seconds between idle lines (min)', 'num', 15], ['chatterMax', 'Seconds between idle lines (max)', 'num', 40]],
+};
+const COMMON = [['health', 'Health (0 = unbreakable)', 'num', 0], ['breakSound', 'Break sound', 'sound', ''], ['breakExplode', 'Explode when it breaks: radius (0 = no)', 'num', 0]];
+const WHEN = ['greet', 'idle', 'use', 'hurt', 'grab', 'attack', 'death', 'custom'];
+const soundOpts = (v, files) => {
+  const mine = (S.sounds || []).map(x => files ? ['sounds/' + x.file, x.file] : [S.mod.id + ':' + x.name, x.name]);
+  const opts = files ? [['', 'Babble voice (no file)'], ...mine] : [['', 'None'], ...BUILTIN_SOUNDS.map(b => [b, b + ' (built in)']), ...mine];
+  return opts.map(([val, label]) => `<option value="${esc(val)}"${val === v ? ' selected' : ''}>${esc(label)}</option>`).join('');
+};
+function field(prefix, [k, label, type, a, b], v) {
+  const id = prefix + k, d = type === 'select' || type === 'vec' ? b ?? a : a;
+  v = v ?? (type === 'select' ? b : type === 'vec' ? a : a);
+  if (type === 'select') return `<label class="f" for="${id}">${label}</label><select id="${id}" data-k="${k}">${a.map(o => `<option${o === v ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
+  if (type === 'bool') return `<label class="chk"><input type="checkbox" id="${id}" data-k="${k}"${v ? ' checked' : ''}> ${label}</label>`;
+  if (type === 'sound') return `<label class="f" for="${id}">${label}</label><select id="${id}" data-k="${k}">${soundOpts(v)}</select>`;
+  if (type === 'color') return `<label class="f" for="${id}">${label}</label><input type="color" id="${id}" data-k="${k}" value="${esc(v)}">`;
+  if (type === 'vec') return `<label class="f">${label}</label><div class="row">${[0, 1, 2].map(i => `<input type="number" step="0.01" data-k="${k}" data-i="${i}" value="${(v || [0, 0, 0])[i]}" aria-label="${label} ${'xyz'[i]}">`).join('')}</div>`;
+  return `<label class="f" for="${id}">${label}</label><input type="${type === 'num' ? 'number' : 'text'}" step="any" id="${id}" data-k="${k}" value="${esc(v)}">`;
+}
+function renderKind() {
+  const p = P();
+  p.kind = p.kind || 'prop'; p.kv = p.kv || {}; p.lines = p.lines || [];
+  $('pKind').value = p.kind;
+  const sch = KIND[p.kind] || [];
+  const vals = p.kv[p.kind] = p.kv[p.kind] || {};
+  $('kindFields').innerHTML = sch.map(f => field('kf-', f, vals[f[0]])).join('') +
+    (p.kind === 'vehicle' ? '<p class="hint">Give vehicles a real mass on the Physics tab (a car is 150 to 400 kg). In game: E (PC) or hand on it + A/X (VR) to get in.</p>' : '') +
+    (p.kind === 'weapon' ? '<p class="hint">Leave grip and muzzle at 0 0 0 to let the game guess. PC: E to pick up, click to fire, R to reload. VR: grab it, trigger to fire.</p>' : '') +
+    (p.kind === 'npc' ? '<p class="hint">"human" uses the game\'s built-in person. "model" uses your rigged .glb from the Look tab (clips named idle, walk, run, talk, hit, die, attack, wave).</p>' : '');
+  $('commonFields').innerHTML = COMMON.map(f => field('cf-', f, p[f[0]])).join('');
+  $('npcLines').innerHTML = p.kind !== 'npc' ? '' : `<h3 style="margin-top:16px">Voice lines</h3>` + p.lines.map((l, i) => `
+    <div class="card" style="padding:10px;margin-top:8px" data-line="${i}">
+      <div class="row2"><div><label class="f">When</label><select data-lk="when">${WHEN.map(w => `<option${w === l.when ? ' selected' : ''}>${w}</option>`).join('')}</select></div>
+      <div><label class="f">Sound</label><select data-lk="sound">${soundOpts(l.sound || '', true)}</select></div></div>
+      <label class="f">What they say (subtitle)</label><input type="text" data-lk="text" value="${esc(l.text || '')}">
+      <div class="row2"><div><label class="f">ID (for Lua, optional)</label><input type="text" data-lk="id" value="${esc(l.id || '')}"></div>
+      <div><label class="f">Animation (optional)</label><input type="text" data-lk="anim" value="${esc(l.anim || '')}" placeholder="wave"></div></div>
+      <button class="btn small del" data-ldel="${i}" style="margin-top:8px">Remove line</button>
+    </div>`).join('') + `<button class="btn small" id="addLine" style="margin-top:8px">+ Add voice line</button>`;
+}
+function kindOut(p) {
+  const v = Object.assign({}, p.kv?.[p.kind] || {}), o = {};
+  for (const [k, , type, a, b] of KIND[p.kind]) {
+    let x = v[k] ?? (type === 'select' ? b : a);
+    if (type === 'num') x = +x;
+    if (k === 'grip' || k === 'muzzle' || k === 'seat') continue;
+    if (type === 'sound' && !x) continue;
+    if (type === 'text' && !x) continue;
+    o[k] = x;
+  }
+  if (p.kind === 'vehicle' && v.seat && v.seat.some(n => +n)) o.seats = v.seat.map(Number);
+  if (p.kind === 'npc' && p.lines.length) o.lines = p.lines.filter(l => l.text || l.sound).map(l => { const r = { when: l.when || 'idle', text: l.text || '' }; if (l.sound) r.sound = l.sound; if (l.id) r.id = l.id; if (l.anim) r.anim = l.anim; return r; });
+  return o;
+}
 
 // ---------------------------------------------------------------- output
 function modJson() {
@@ -374,14 +459,24 @@ function modJson() {
     id: S.mod.id, name: S.mod.name, author: S.mod.author, version: S.mod.version, description: S.mod.description,
     script: needsLua() ? 'main.lua' : undefined,
     props: S.props.map(p => {
-      const o = { id: p.id, name: p.name, category: p.category, shape: p.shape === 'mesh' && !files[p.id]?.obj ? 'box' : p.shape,
+      const o = { id: p.id, name: p.name, category: p.category, shape: p.shape === 'mesh' && !files[p.id]?.obj && !files[p.id]?.glb ? 'box' : p.shape,
         size: p.size.map(Number), color: p.color, mass: +p.mass, bounciness: +p.bounciness, friction: +p.friction };
       if (+p.slip > 0) o.slip = +p.slip;
       if (p.emissive) o.emissive = true;
       if (p.frozenOnSpawn) o.frozenOnSpawn = true;
       if (p.useSound) o.useSound = p.useSound;
-      if (p.shape === 'mesh' && files[p.id]?.obj) o.mesh = 'models/' + p.id + '.obj';
+      if (p.shape === 'mesh' && files[p.id]?.obj && !files[p.id]?.glb) o.mesh = 'models/' + p.id + '.obj';
       if (files[p.id]?.tex) o.texture = 'textures/' + p.id + '.' + files[p.id].texExt;
+      const glb = files[p.id]?.glb;
+      if (glb && (p.shape === 'mesh' || (p.kind === 'npc' && p.kv?.npc?.type === 'model'))) { o.mesh = 'models/' + p.id + '.glb'; if (p.kind !== 'npc') o.shape = 'mesh'; }
+      if (p.kind && p.kind !== 'prop' && KIND[p.kind]) {
+        o[p.kind] = kindOut(p);
+        if (p.kind === 'weapon') { const v = p.kv.weapon || {}; if (v.grip && v.grip.some(n => +n)) o.grip = v.grip.map(Number); if (v.muzzle && v.muzzle.some(n => +n)) o.muzzle = v.muzzle.map(Number); }
+        if (p.kind === 'npc') { delete o.shape; delete o.size; }
+      }
+      if (+p.health > 0) o.health = +p.health;
+      if (p.breakSound) o.breakSound = p.breakSound;
+      if (+p.breakExplode > 0) o.breakExplode = +p.breakExplode;
       if (p.beh && p.beh !== 'none') o.behaviour = 'B_' + p.id;
       else if (p.rawBehaviour) o.behaviour = p.rawBehaviour;   // behaviour from a hand-written script
       return o;
@@ -416,7 +511,7 @@ function problems() {
 
 // ---------------------------------------------------------------- render
 function renderList() {
-  $('propList').innerHTML = S.props.map((p, i) => `<button class="pi${i === sel ? ' on' : ''}" data-i="${i}"><span class="sw" style="background:${esc(p.color)}"></span><span>${esc(p.name)}<small>${esc(p.category)} · ${esc(BEH.find(b => b.id === p.beh)?.name || '')}</small></span></button>`).join('');
+  $('propList').innerHTML = S.props.map((p, i) => `<button class="pi${i === sel ? ' on' : ''}" data-i="${i}"><span class="sw" style="background:${esc(p.color)}"></span><span>${esc(p.name)}<small>${esc(p.category)} · ${esc(p.kind && p.kind !== 'prop' ? ({ vehicle: 'Vehicle', weapon: 'Weapon', npc: 'NPC' })[p.kind] + (+p.health > 0 ? ', breakable' : '') : (+p.health > 0 ? 'Breakable' : (BEH.find(b => b.id === p.beh)?.name || '')))}</small></span></button>`).join('');
 }
 function renderMod() {
   $('mName').value = S.mod.name; $('mId').value = S.mod.id; $('mAuthor').value = S.mod.author; $('mVer').value = S.mod.version; $('mDesc').value = S.mod.description;
@@ -431,10 +526,10 @@ function renderEditor() {
   $('pMass').value = p.mass; $('pBounce').value = p.bounciness; $('pFric').value = p.friction; $('pSlip').value = p.slip;
   $('pFrozen').checked = p.frozenOnSpawn; $('pSound').value = p.useSound || '';
   $('meshRow').style.display = p.shape === 'mesh' ? '' : 'none';
-  $('objName').textContent = files[p.id]?.obj ? 'Loaded: ' + p.objName : (p.objName ? 'Pick ' + p.objName + ' again (models aren\'t remembered between visits)' : 'No model yet');
+  $('objName').textContent = files[p.id]?.obj || files[p.id]?.glb ? 'Loaded: ' + p.objName : (p.objName ? 'Pick ' + p.objName + ' again (models aren\'t remembered between visits)' : 'No model yet');
   $('texName').textContent = files[p.id]?.tex ? 'Texture: ' + p.texName : '';
   $('pCustom').value = p.custom || '';
-  vals(); renderBeh();
+  vals(); renderBeh(); renderKind(); renderSounds();
 }
 function vals() { const p = P(); $('vMass').textContent = (+p.mass).toFixed(1); $('vBounce').textContent = (+p.bounciness).toFixed(2); $('vFric').textContent = (+p.friction).toFixed(2); $('vSlip').textContent = (+p.slip).toFixed(2); }
 function renderBeh() {
@@ -506,6 +601,22 @@ function updateMesh() {
   if (files[p.id]?.texUrl) { const t = new THREE.TextureLoader().load(files[p.id].texUrl); t.encoding = THREE.sRGBEncoding; opts.map = t; }
   const mat = p.emissive ? new THREE.MeshBasicMaterial({ color: p.color, map: opts.map || null }) : new THREE.MeshStandardMaterial(opts);
   let m;
+  if (p.kind === 'npc' && !(p.kv?.npc?.type === 'model' && files[p.id]?.glbScene)) {
+    // NPC: a simple person the right height
+    const h = Math.max(0.5, +(p.kv?.npc?.height ?? 1.75)), k = h / 1.75;
+    const suit = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.8 }), skin = new THREE.MeshStandardMaterial({ color: 0xd9a98c, roughness: 0.7 });
+    m = new THREE.Group();
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.62, 16), suit); torso.position.y = 1.18; m.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), skin); head.position.y = 1.62; m.add(head);
+    for (const sd of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.85, 10), suit); leg.position.set(sd * 0.1, 0.45, 0); m.add(leg);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 0.62, 10), suit); arm.position.set(sd * 0.27, 1.12, 0); arm.rotation.z = sd * 0.12; m.add(arm);
+    }
+    m.scale.setScalar(k);
+    holder.add(m); holder.userData.base = 0; holder.position.set(0, 0, 0); holder.rotation.set(0, 0, 0);
+    ctrl.target.set(0, Math.min(h / 2, 1.2), 0);
+    return;
+  }
   switch (p.shape) {
     case 'sphere': m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 32, 20), mat); m.scale.set(sx, sy, sz); break;
     case 'cylinder': m = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 2, 32), mat); m.scale.set(sx, sy, sz); break;
@@ -518,6 +629,13 @@ function updateMesh() {
       m.scale.set(sx, sy / 2, sz); break;
     }
     case 'mesh': {
+      if (files[p.id]?.glbScene) {
+        m = files[p.id].glbScene.clone();
+        const box = new THREE.Box3().setFromObject(m), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+        const k = Math.min(sx / (size.x || 1), sy / (size.y || 1), sz / (size.z || 1));
+        const g = new THREE.Group(); m.position.sub(ctr); g.add(m); g.scale.setScalar(k); m = g;
+        break;
+      }
       const txt = files[p.id]?.obj;
       if (txt && THREE.OBJLoader) {
         const o = objCache[p.id] || (objCache[p.id] = new THREE.OBJLoader().parse(txt));
@@ -538,6 +656,7 @@ function updateMesh() {
 function animate() {   // little hint of what the behaviour does
   if (!holder) return;
   const t = (performance.now() - t0) / 1000, p = P(), b = holder.userData.base || 0;
+  if (!p) return;   // a zip is still opening
   holder.position.y = b; holder.rotation.y = 0;
   if (p.beh === 'balloon' || p.beh === 'hover') holder.position.y = b + 0.15 + Math.sin(t * 2) * 0.08;
   if (p.beh === 'spinner') holder.rotation.y = t * Math.min(+(p.params?.speed ?? 6), 12);
@@ -569,7 +688,18 @@ $('pShape').addEventListener('change', e => { P().shape = e.target.value; $('mes
 ['sx', 'sy', 'sz'].forEach((id, i) => $(id).addEventListener('input', e => { const v = parseFloat(e.target.value); if (v > 0) { P().size[i] = v; changed(); } }));
 $('pCustom').addEventListener('input', e => { P().custom = e.target.value; renderOut(); save(); });
 
-$('pObj').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; const p = P(); files[p.id] = files[p.id] || {}; files[p.id].obj = await f.text(); delete objCache[p.id]; p.objName = f.name; e.target.value = ''; renderEditor(); changed(); toast('Model loaded'); });
+$('pObj').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return; const p = P(); files[p.id] = files[p.id] || {};
+  if (/\.glb$/i.test(f.name)) { await loadGlb(p.id, await f.arrayBuffer()); delete files[p.id].obj; }
+  else { files[p.id].obj = await f.text(); delete files[p.id].glb; delete files[p.id].glbScene; }
+  delete objCache[p.id]; p.objName = f.name; e.target.value = ''; renderEditor(); changed(); toast('Model loaded');
+});
+async function loadGlb(id, buf) {
+  files[id] = files[id] || {};
+  files[id].glb = buf;
+  if (!THREE.GLTFLoader) return;
+  await new Promise(res => new THREE.GLTFLoader().parse(buf, '', g => { files[id].glbScene = g.scene; files[id].glbClips = (g.animations || []).map(a => a.name); res(); }, () => res()));
+}
 $('pTex').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; const p = P(); files[p.id] = files[p.id] || {};
   files[p.id].tex = await f.arrayBuffer(); files[p.id].texExt = /\.png$/i.test(f.name) ? 'png' : 'jpg'; files[p.id].texUrl = URL.createObjectURL(f); p.texName = f.name; e.target.value = ''; renderEditor(); changed(); });
 
@@ -581,6 +711,39 @@ $('behList').addEventListener('click', e => { const b = e.target.closest('[data-
   if (def.params) for (const [k, v] of Object.entries(def.params)) p.params[k] = v[1];
   if (def.frozen) p.frozenOnSpawn = true;
   renderEditor(); changed(); });
+$('pKind').addEventListener('change', e => { const p = P(); p.kind = e.target.value;
+  if (p.kind === 'vehicle' && p.category === 'My Stuff') p.category = 'Vehicles';
+  if (p.kind === 'weapon' && p.category === 'My Stuff') p.category = 'Weapons';
+  if (p.kind === 'npc') { if (p.category === 'My Stuff') p.category = 'NPCs'; if (!p.lines.length) p.lines = [{ when: 'greet', text: 'Hello there!' }, { when: 'hurt', text: 'Ow!' }]; if (+p.mass < 20) p.mass = 70; if (!+p.health) p.health = 100; }
+  if (p.kind === 'vehicle' && +p.mass < 50) p.mass = 200;
+  renderEditor(); changed(); });
+$('kindFields').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; const p = P(); const v = p.kv[p.kind] = p.kv[p.kind] || {};
+  if (e.target.dataset.i != null) { v[k] = (v[k] || [0, 0, 0]).slice(); v[k][+e.target.dataset.i] = parseFloat(e.target.value) || 0; }
+  else v[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  changed(); });
+$('commonFields').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; P()[k] = e.target.value; changed(); });
+$('npcLines').addEventListener('input', e => { const box = e.target.closest('[data-line]'), k = e.target.dataset.lk; if (!box || !k) return; P().lines[+box.dataset.line][k] = e.target.value; changed(); });
+$('npcLines').addEventListener('click', e => {
+  const p = P();
+  if (e.target.id === 'addLine') { p.lines.push({ when: 'idle', text: '' }); renderKind(); changed(); }
+  const d = e.target.dataset.ldel; if (d != null) { p.lines.splice(+d, 1); renderKind(); changed(); }
+});
+// sounds (kept for this visit; pick them again after reloading the page)
+const sounds = {};   // file name -> ArrayBuffer
+function renderSounds() {
+  S.sounds = S.sounds || [];
+  $('sndList').innerHTML = S.sounds.length ? S.sounds.map((x, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:36px"><span>${esc(S.mod.id)}:<b>${esc(x.name)}</b>${sounds[x.file] ? '' : ' <small style="color:var(--red)">(add the file again)</small>'}</span><button class="btn small del" data-sdel="${i}">Remove</button></div>`).join('') : '<p class="hint">No sounds yet.</p>';
+}
+$('sndFiles').addEventListener('change', async e => {
+  S.sounds = S.sounds || [];
+  for (const f of e.target.files) {
+    const file = f.name.toLowerCase().replace(/[^a-z0-9_.-]+/g, '_'), name = file.replace(/\.[^.]+$/, '');
+    sounds[file] = await f.arrayBuffer();
+    if (!S.sounds.some(x => x.file === file)) S.sounds.push({ name, file });
+  }
+  e.target.value = ''; renderEditor(); changed(); toast('Sounds added');
+});
+$('sndList').addEventListener('click', e => { const d = e.target.dataset.sdel; if (d == null) return; const x = S.sounds.splice(+d, 1)[0]; delete sounds[x.file]; renderEditor(); changed(); });
 $('behParams').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; const v = Math.round(parseFloat(e.target.value) * 100) / 100; P().params[k] = v; $('bv-' + k).textContent = v; changed(); });
 
 document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText($(b.dataset.copy).value); toast('Copied'); } catch (e) { $(b.dataset.copy).select(); toast('Press Ctrl+C to copy'); } }));
@@ -594,9 +757,11 @@ async function buildZip() {
   if (needsLua()) z.file('main.lua', mainLua());
   for (const p of S.props) {
     const f = files[p.id]; if (!f) continue;
-    if (f.obj && p.shape === 'mesh') z.file('models/' + p.id + '.obj', f.obj);
+    if (f.glb) z.file('models/' + p.id + '.glb', f.glb);
+    else if (f.obj && p.shape === 'mesh') z.file('models/' + p.id + '.obj', f.obj);
     if (f.tex) z.file('textures/' + p.id + '.' + f.texExt, f.tex);
   }
+  for (const snd of S.sounds || []) { const f = sounds[snd.file]; if (f) z.file('sounds/' + snd.file, f); }
   return z.generateAsync({ type: 'blob' });
 }
 // Standalone (GitHub Pages) build: a normal browser download.
@@ -628,14 +793,29 @@ $('importZip').addEventListener('change', async e => {
       const p = Object.assign(blankProp(1), { id: d.id, name: d.name || d.id, category: d.category || 'Props', shape: d.mesh ? 'mesh' : (d.shape || 'box'),
         size: Array.isArray(d.size) && d.size.length >= 3 ? d.size.slice(0, 3) : [0.4, 0.4, 0.4], color: d.color || '#cccccc', mass: d.mass ?? 2, bounciness: d.bounciness ?? 0.1,
         friction: d.friction ?? 0.6, slip: d.slip ?? 0, emissive: !!d.emissive, frozenOnSpawn: !!d.frozenOnSpawn, useSound: d.useSound || '', _idEdited: true });
+      for (const k of ['vehicle', 'weapon', 'npc']) if (d[k] && d[k].type) {
+        p.kind = k; p.kv[k] = Object.assign({}, d[k]);
+        if (k === 'vehicle' && Array.isArray(d.vehicle.seats)) p.kv.vehicle.seat = d.vehicle.seats.slice(0, 3);
+        if (k === 'weapon') { if (d.grip) p.kv.weapon.grip = d.grip.slice(0, 3); if (d.muzzle) p.kv.weapon.muzzle = d.muzzle.slice(0, 3); }
+        if (k === 'npc') { p.lines = (d.npc.lines || []).map(l => ({ when: l.when || 'idle', text: l.text || '', sound: l.sound || '', id: l.id || '', anim: l.anim || '' })); delete p.kv.npc.lines; }
+      }
+      p.health = d.health || 0; p.breakSound = d.breakSound || ''; p.breakExplode = d.breakExplode || 0;
+      if (d.mesh && /\.glb$/i.test(d.mesh) && z.file(root + d.mesh)) { await loadGlb(d.id, await z.file(root + d.mesh).async('arraybuffer')); p.objName = d.mesh.split('/').pop(); p.shape = 'mesh'; }
       Object.assign(p, tpl[d.id] || {});
       if (!tpl[d.id] && d.behaviour) { p.beh = 'none'; p.rawBehaviour = d.behaviour; }   // lives in the hand-written script (kept as extra Lua)
-      if (d.mesh && z.file(root + d.mesh)) { files[d.id] = files[d.id] || {}; files[d.id].obj = await z.file(root + d.mesh).async('string'); p.objName = d.mesh.split('/').pop(); }
+      if (d.mesh && !/\.glb$/i.test(d.mesh) && z.file(root + d.mesh)) { files[d.id] = files[d.id] || {}; files[d.id].obj = await z.file(root + d.mesh).async('string'); p.objName = d.mesh.split('/').pop(); }
       if (d.texture && z.file(root + d.texture)) { const buf = await z.file(root + d.texture).async('arraybuffer'); files[d.id] = files[d.id] || {}; files[d.id].tex = buf; files[d.id].texExt = /png$/i.test(d.texture) ? 'png' : 'jpg';
         files[d.id].texUrl = URL.createObjectURL(new Blob([buf])); p.texName = d.texture.split('/').pop(); }
       S.props.push(p);
     }
     if (!S.props.length) S.props.push(blankProp(1));
+    S.sounds = [];
+    for (const n of Object.keys(z.files)) {
+      if (!n.startsWith(root + 'sounds/') || !/\.(wav|ogg|mp3)$/i.test(n)) continue;
+      const file = n.slice((root + 'sounds/').length); if (file.includes('/')) continue;
+      sounds[file] = await z.file(n).async('arraybuffer');
+      S.sounds.push({ name: file.replace(/\.[^.]+$/, '').toLowerCase(), file });
+    }
     sel = 0; renderMod(); all(); toast('Opened ' + S.mod.name);
   } catch (err) { toast('Couldn\'t open that zip: ' + err.message); }
 });
